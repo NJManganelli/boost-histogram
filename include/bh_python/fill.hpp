@@ -15,6 +15,7 @@
 #include <boost/core/ignore_unused.hpp>
 #include <boost/histogram/detail/accumulator_traits.hpp>
 #include <boost/histogram/detail/axes.hpp>
+#include <boost/histogram/detail/fill_n.hpp>
 #include <boost/histogram/sample.hpp>
 #include <boost/histogram/unsafe_access.hpp>
 #include <boost/histogram/weight.hpp>
@@ -127,7 +128,8 @@ using arg_t = variant::variant<c_array_t<double>,
                                c_array_t<int>,
                                int,
                                c_array_t<std::string>,
-                               std::string>;
+                               std::string,
+                               bh::detail::precomputed_bin_indices>;
 
 using weight_t = variant::variant<variant::monostate, double, c_array_t<double>>;
 
@@ -153,6 +155,56 @@ inline auto get_vargs(const vector_axis_variant& axes, const py::args& args) {
                     throw std::invalid_argument("All arrays must be 1D");
                 v = special_cast<c_array_t<T>>(x);
             }
+        });
+
+    return vargs;
+}
+
+// Storage for precomputed arrays to keep them alive during fill
+struct precomputed_storage {
+    std::vector<c_array_t<int>> arrays;
+};
+
+// Get vargs with some axes using precomputed bin indices
+// precomputed_axes: set of axis indices that have precomputed bin indices
+// For precomputed axes, the corresponding arg contains bin indices (not values)
+inline auto get_vargs_with_precomputed(const vector_axis_variant& axes,
+                                        const py::args& args,
+                                        const py::set& precomputed_axes,
+                                        precomputed_storage& storage) {
+    if(args.size() != axes.size())
+        throw std::invalid_argument("Wrong number of args");
+
+    auto vargs = bh::detail::make_stack_buffer<arg_t>(axes);
+
+    std::size_t axis_idx = 0;
+    bh::detail::for_each_axis(
+        axes,
+        [&args, &vargs, &precomputed_axes, &storage, &axis_idx](const auto& ax) mutable {
+            using T = bh::axis::traits::value_type<std::decay_t<decltype(ax)>>;
+
+            const auto& x = args[axis_idx];
+            auto& v       = vargs[axis_idx];
+
+            // Check if this axis uses precomputed indices
+            if(precomputed_axes.contains(py::int_(axis_idx))) {
+                // This axis has precomputed bin indices - use them directly
+                auto arr = py::cast<c_array_t<int>>(x);
+                // Store array to keep it alive, then create view into it
+                storage.arrays.push_back(std::move(arr));
+                const auto& stored = storage.arrays.back();
+                v = bh::detail::precomputed_bin_indices(stored.data(), stored.size());
+            } else {
+                // Normal processing - use values with axis.index()
+                if(is_value<T>(x)) {
+                    v = special_cast<T>(x);
+                } else {
+                    if(py::isinstance<py::array>(x) && py::cast<py::array>(x).ndim() != 1)
+                        throw std::invalid_argument("All arrays must be 1D");
+                    v = special_cast<c_array_t<T>>(x);
+                }
+            }
+            ++axis_idx;
         });
 
     return vargs;
@@ -252,5 +304,26 @@ Histogram& fill(Histogram& self, const py::args& args, py::kwargs kwargs) {
                       detail::get_vargs(bh::unsafe_access::axes(self), args),
                       detail::get_weight(kwargs),
                       kwargs);
+    return self;
+}
+
+// Fill with precomputed bin indices for specific axes
+// precomputed_axes: Python set of axis indices that have precomputed bin indices
+// For those axes, the corresponding arg in args contains bin indices (not values to look up)
+template <class Histogram>
+Histogram& fill_with_precomputed(Histogram& self,
+                                  const py::args& args,
+                                  const py::set& precomputed_axes,
+                                  py::kwargs kwargs) {
+    using value_type = typename Histogram::value_type;
+    // Storage keeps precomputed arrays alive during fill
+    detail::precomputed_storage storage;
+    detail::fill_impl(
+        bh::detail::accumulator_traits<value_type>{},
+        self,
+        detail::get_vargs_with_precomputed(
+            bh::unsafe_access::axes(self), args, precomputed_axes, storage),
+        detail::get_weight(kwargs),
+        kwargs);
     return self;
 }

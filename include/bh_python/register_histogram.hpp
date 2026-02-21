@@ -203,6 +203,11 @@ auto register_histogram(py::module& m, const char* name, const char* desc) {
 
         .def("fill", &fill<histogram_t>)
 
+        .def("_fill_with_precomputed",
+             &fill_with_precomputed<histogram_t>,
+             "Fill with precomputed bin indices for specific axes",
+             "precomputed_axes"_a)
+
         .def(make_pickle<histogram_t>())
 
         ;
@@ -397,6 +402,11 @@ auto inline register_histogram<bh::multi_cell<double>>(py::module& m,
              })
 
         .def("fill", &fill<histogram_t>)
+
+        .def("_fill_with_precomputed",
+             &fill_with_precomputed<histogram_t>,
+             "Fill with precomputed bin indices for specific axes",
+             "precomputed_axes"_a)
 
         .def(make_pickle<histogram_t>())
 
