@@ -22,7 +22,9 @@
 #include <boost/mp11.hpp>
 #include <boost/variant2/variant.hpp>
 
+#include <algorithm>
 #include <stdexcept>
+#include <string>
 #include <type_traits>
 #include <vector>
 
@@ -190,6 +192,28 @@ inline auto get_vargs_with_precomputed(const vector_axis_variant& axes,
             if(precomputed_axes.contains(py::int_(axis_idx))) {
                 // This axis has precomputed bin indices - use them directly
                 auto arr = py::cast<c_array_t<int>>(x);
+
+                // The core fill requires that the indices only address bins
+                // that exist on this axis, including its flow bins; an
+                // out-of-range index could otherwise address storage out of
+                // bounds. Validate here, where the index lookup is skipped.
+                using A             = std::decay_t<decltype(ax)>;
+                using opts          = bh::axis::traits::get_options<A>;
+                const int lo        = opts::test(bh::axis::option::underflow) ? -1 : 0;
+                const int hi        = static_cast<int>(ax.size())
+                               + (opts::test(bh::axis::option::overflow) ? 1 : 0);
+                const int* data     = arr.data();
+                const std::size_t n = static_cast<std::size_t>(arr.size());
+                int mn = lo, mx = lo;
+                for(std::size_t j = 0; j < n; ++j) {
+                    mn = (std::min)(mn, data[j]);
+                    mx = (std::max)(mx, data[j]);
+                }
+                if(mn < lo || mx >= hi)
+                    throw std::invalid_argument(
+                        "precomputed bin index out of range for axis "
+                        + std::to_string(axis_idx));
+
                 // Store array to keep it alive, then create view into it
                 storage.arrays.push_back(std::move(arr));
                 const auto& stored = storage.arrays.back();
