@@ -9,12 +9,12 @@ Filling
 ^^^^^^^
 
 You call ``.fill`` to fill. You must have one 1D array (or scalar value) per dimension. For maximum performance,
-numeric arrays should be continuously laid out in memory, and either 64-bit floats or ints. If any other layouts or
+numeric arrays should be contiguously laid out in memory, and either 64-bit floats or ints. If any other layouts or
 numeric datatypes are supplied, a temporary copy will be made internally before filling.
 
 All storages support a ``weight=`` parameter, and some storages support a ``sample=`` parameter. If supplied, they must be a scalar (applies to all items equally) or an iterable of scalars/1D arrays that matches the number of dimensions of the histogram.
 
-The summing accumulators (not ``Mean()`` and ``WeightedMean())``) support threaded filling. Pass ``threads=N`` to the fill parameter to fill with ``N`` threads (and using 0 will select the number of virtual cores on your system). This is helpful only if you have a large number of entries compared to your number of bins, as all non-atomic storages will make copies for each thread, and then will recombine after the fill is complete.
+The summing accumulators (not ``Mean()`` and ``WeightedMean()``) support threaded filling. Pass ``threads=N`` to the fill parameter to fill with ``N`` threads (and using 0 will select the number of virtual cores on your system). This is helpful only if you have a large number of entries compared to your number of bins, as all non-atomic storages will make copies for each thread, and then will recombine after the fill is complete.
 
 Data
 ^^^^
@@ -46,12 +46,12 @@ Operations
 * ``h.size or len(h)``: The number of bins
 
 * ``+``: Add two histograms, or add a scalar or array (storages must match types currently)
-* ``*=``: Multiply by a scaler, array, or histogram (not all storages) (``hist * scalar`` and ``scalar * hist`` supported too)
-* ``/=``: Divide by a scaler, array, or histogram (not all storages) (``hist / scalar`` supported too)
+* ``*=``: Multiply by a scalar, array, or histogram (not all storages) (``hist * scalar`` and ``scalar * hist`` supported too)
+* ``/=``: Divide by a scalar, array, or histogram (not all storages) (``hist / scalar`` supported too)
 * ``[...]``: Access a bin or a range of bins (get or set) (see :ref:`usage-indexing`)
 
 * ``.sum(flow=False)``: The total count of all bins
-* ``.project(ax1, ax2, ...)``: Project down to listed axis (numbers)
+* ``.project(ax1, ax2, ..., flow=True)``: Project down to listed axis (numbers); pass ``flow=False`` to drop the flow bins of the removed axes instead of summing them in
 * ``.to_numpy(flow=False, view=False)``: Convert to a NumPy style tuple (with or without under/overflow bins, and either return values (the default) or the entire view for accumulator storages.)
 * ``.view(flow=False)``: Get a view on the bin contents (with or without under/overflow bins)
 * ``.values(flow=False)``: Get a view on the values (counts or means, depending on storage)
@@ -74,7 +74,7 @@ Operations
     * ``.axes.size``: A tuple of the axes sizes (size without flow)
     * ``.axes.extent``: A tuple of the axes extents (size with flow)
 
-    * ``.axes.bin(*args)``: Returns the bin edges as a tuple of pairs (continuous axis) or values (describe)
+    * ``.axes.bin(*args)``: Returns the bin edges as a tuple of pairs (continuous axis) or values (discrete axis)
     * ``.axes.index(*args)``: Returns the bin index at a value for each axis
     * ``.axes.value(*args)``: Returns the bin value at an index for each axis
 
@@ -101,3 +101,36 @@ cannot use version 0, the version that used to be default on Python 2. The most
 recent versions provide performance benefits.
 
 You can nest this in other Python structures, like dictionaries, and save those instead.
+
+UHI dictionary serialization
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+You can also convert a histogram to and from a plain dictionary following the
+`UHI serialization schema <https://uhi.readthedocs.io/en/latest/serialization.html>`_.
+This is useful for sharing histograms as JSON (or any other format that supports
+nested dictionaries and arrays):
+
+.. code-block:: python3
+
+    from boost_histogram.serialization import to_uhi, from_uhi
+
+    data = to_uhi(h)
+    h2 = from_uhi(data)
+
+    assert h == h2
+
+If you only want to share the *structure* of a histogram -- its axes, metadata,
+and storage type -- without the (potentially large) bin contents, pass
+``keep_storage=False``. The resulting storage entry contains only its ``type``:
+
+.. code-block:: python3
+
+    data = to_uhi(h, keep_storage=False)
+    assert data["storage"] == {"type": "double"}
+
+    # Loading restores an empty histogram with the same axes and storage type
+    h_empty = from_uhi(data)
+
+This is handy for transmitting just the "initialization" of a histogram (for
+example, to set up a matching histogram on a server) without serializing all of
+the zeros. ``from_uhi`` accepts both full and metadata-only dictionaries.

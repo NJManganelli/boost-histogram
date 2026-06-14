@@ -54,10 +54,13 @@ dependencies = [
     "numpy>=1.21.3",
 ]
 
+[project.entry-points.pytest11]
+boost_histogram = "boost_histogram._pytest"
+
 [project.urls]
 "Bug Tracker" = "https://github.com/scikit-hep/boost-histogram/issues"
 Changelog = "https://boost-histogram.readthedocs.io/en/latest/CHANGELOG.html"
-Chat = " https://gitter.im/HSF/PyHEP-histogramming"
+Chat = "https://gitter.im/HSF/PyHEP-histogramming"
 Discussions = "https://github.com/scikit-hep/boost-histogram/discussions"
 Documentation = "https://boost-histogram.readthedocs.io/"
 Homepage = "https://github.com/scikit-hep/boost-histogram"
@@ -91,12 +94,13 @@ examples = [
 ]
 test = [
     "cloudpickle",
-    "pytest-benchmark",
     "pytest>=6.0",
     "pytest-benchmark",
     "numpy>=1.21.3",
     "hypothesis>=6.0; sys_platform != 'ios'", # slow on iOS, can fail health check
     "pytest-xdist; sys_platform != 'ios'",  # No processes on iOS
+    "jsonschema",  # validate UHI serialization against the uhi schema
+    "uhi>=1.1",  # ships the histogram JSON schema with metadata-only storage support
 ]
 github = [
   { include-group = "test" },
@@ -119,8 +123,6 @@ sdist.exclude = [
   "extern/*/doc/**",
   "extern/*/examples/**",
   "extern/*/tools/**",
-  "extern/pybind11/docs/**",
-  "extern/pybind11/tests/**",
   "extern/*/README.md",
 ]
 logging.level = "INFO"
@@ -134,8 +136,9 @@ __version__ = version = "$version"
 [tool.setuptools_scm]
 
 
-[tool.uv.pip]
-only-binary = ["numpy"]
+[tool.uv]
+pip.only-binary = ["numpy"]
+cache-keys = [{file = "include/**"}, {file = "src/**/*.cpp"}]
 
 
 [tool.pytest.ini_options]
@@ -150,6 +153,13 @@ addopts = [
 filterwarnings = [
   "error",
   "default:could not create cache path:pytest.PytestCacheWarning",
+  # Editable installs import the _boost_histogram_editable shim at interpreter
+  # startup (via .pth), so pytest cannot assertion-rewrite it once our pytest11
+  # plugin is registered. We do not want our own library rewritten anyway.
+  # pytest's fix for this (PR #10231, v7.2.0) only skips setuptools-style
+  # "__editable__*" finders, not scikit-build-core's "_<pkg>_editable" name.
+  # Fixed in pyest 7.2.0
+  "ignore:Module already imported so cannot be rewritten:pytest.PytestAssertRewriteWarning",
 ]
 xfail_strict = true
 testpaths = ["tests"]
@@ -178,18 +188,12 @@ build-frontend = "build[uv]"
 test-groups = ["test"]
 test-command = "python -m pytest -n auto --benchmark-disable tests"
 test-sources = ["pyproject.toml", "tests"]
-test-environment.CI = "1"  # Hypothosis needs this on GraalPy
+test-environment.CI = "1"  # Hypothesis needs this on GraalPy
 test-skip = [
   "cp310-win_arm64",
-  "cp310-musllinux_*",
-  "pp310-manylinux_aarch64",
-  "pp310-macosx_arm64",
   "cp31*-musllinux_*", # Threading test crashes
-  "gp311_242-macosx_x86_64",
-  "gp311_242-manylinux_aarch64",
-  "gp311_242-win*",  # pytest crashes with module 'io' has no attribute '_WindowsConsoleIO'
   "gp312_*",  # No numpy wheels yet
-  "cp314*-ios_*",  # No numpy wheels yet
+  "*-ios_*",  # Fails on CI with no device found
 ]
 enable = ["pypy", "graalpy"]
 environment-pass = ["SETUPTOOLS_SCM_PRETEND_VERSION"]
@@ -213,11 +217,6 @@ environment.PIP_EXTRA_INDEX_URL = "https://pypi.anaconda.org/beeware/simple/"
 # xbuild-tools = ["cmake", "ninja"]
 # test-command = "pytest --benchmark-disable tests"
 # environment.PIP_EXTRA_INDEX_URL = "https://chaquo.com/pypi-13.1"
-
-[[tool.cibuildwheel.overrides]]
-select = "pp310-macosx_arm64"
-inherit.environment = "append"
-environment.MACOSX_DEPLOYMENT_TARGET = "14.0"
 
 [[tool.cibuildwheel.overrides]]
 select = ["gp*"]

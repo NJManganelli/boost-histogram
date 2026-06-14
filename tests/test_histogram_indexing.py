@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
-from numpy.testing import assert_array_equal
 from pytest import approx
 
 import boost_histogram as bh
@@ -173,15 +172,13 @@ def test_mix_value_with_slice():
     vals = np.arange(100).reshape(10, 10, 1)
     h[:, :, 1:2] = vals
 
-    print(h.view()[:3, :3, :])
-
     assert h[0, 1, True] == 1
     assert h[1, 0, True] == 10
     assert h[1, 1, True] == 11
     assert h[3, 4, False] == 0
 
-    assert_array_equal(h[:, :, True].view(), vals[:, :, 0])
-    assert_array_equal(h[:, :, False].view(), 0)
+    assert h[:, :, True].view() == approx(vals[:, :, 0])
+    assert h[:, :, False].view() == approx(0)
 
 
 def test_mix_value_with_slice_2():
@@ -197,11 +194,11 @@ def test_mix_value_with_slice_2():
     assert h[1, 1, True] == 11
     assert h[3, 4, False] == 0
 
-    assert_array_equal(h[:, :, True].view(), vals)
-    assert_array_equal(h[:, :, False].view(), 0)
+    assert h[:, :, True].view() == approx(vals)
+    assert h[:, :, False].view() == approx(0)
 
     h2 = h[bh.rebin(2), bh.rebin(5), :]
-    assert_array_equal(h2.shape, (5, 2, 2))
+    assert h2.shape == approx((5, 2, 2))
 
 
 def test_one_sided_slice():
@@ -212,7 +209,7 @@ def test_one_sided_slice():
     assert h[bh.tag.at(-1) : bh.tag.at(5) : sum] == 6  # keeps underflow, keeps overflow
 
     # check that slicing without bh.sum adds removed counts to flow bins
-    assert_array_equal(h[1:3].view(True), [2, 1, 1, 2])
+    assert h[1:3].view(True) == approx([2, 1, 1, 2])
 
     assert h[0::sum] == 5  # removes underflow, keeps overflow
     assert h[:4:sum] == 5  # removes overflow, keeps underflow
@@ -262,8 +259,8 @@ def test_noflow_slicing():
     assert h[3, 4, False] == 0
     assert h[{0: 3, 1: 4, 2: False}] == 0
 
-    assert_array_equal(h[:, :, True].view(), vals)
-    assert_array_equal(h[:, :, False].view(), 0)
+    assert h[:, :, True].view() == approx(vals)
+    assert h[:, :, False].view() == approx(0)
 
 
 def test_singleflow_slicing():
@@ -279,9 +276,9 @@ def test_singleflow_slicing():
     assert h[1, 0] == 4
     assert h[1, 1] == 5
 
-    assert_array_equal(h[:, 1 : 3 : bh.sum], vals[:, 1:3].sum(axis=1))
-    assert_array_equal(h[{1: slice(1, 3, bh.sum)}], vals[:, 1:3].sum(axis=1))
-    assert_array_equal(h[1 : 3 : bh.sum, :], vals[1:3, :].sum(axis=0))
+    assert np.asarray(h[:, 1 : 3 : bh.sum]) == approx(vals[:, 1:3].sum(axis=1))
+    assert np.asarray(h[{1: slice(1, 3, bh.sum)}]) == approx(vals[:, 1:3].sum(axis=1))
+    assert np.asarray(h[1 : 3 : bh.sum, :]) == approx(vals[1:3, :].sum(axis=0))
 
 
 def test_set_range_with_scalar():
@@ -333,9 +330,9 @@ def test_pick_str_category():
     assert h[1, 1, bh.loc("on")] == 11
     assert h[3, 4, bh.loc("maybe")] == 0
 
-    assert_array_equal(h[:, :, bh.loc("on")].view(), vals)
-    assert_array_equal(h[{2: bh.loc("on")}].view(), vals)
-    assert_array_equal(h[:, :, bh.loc("off")].view(), 0)
+    assert h[:, :, bh.loc("on")].view() == approx(vals)
+    assert h[{2: bh.loc("on")}].view() == approx(vals)
+    assert h[:, :, bh.loc("off")].view() == approx(0)
 
 
 def test_string_requirement():
@@ -377,10 +374,10 @@ def test_pick_int_category():
     assert h[3, 4, bh.loc(7)] == 0
     assert h[3, 4, bh.loc(12)] == 134
 
-    assert_array_equal(h[:, :, bh.loc(3)].view(), vals)
-    assert_array_equal(h[{2: bh.loc(3)}].view(), vals)
-    assert_array_equal(h[:, :, bh.loc(5)].view(), vals + 1)
-    assert_array_equal(h[:, :, bh.loc(7)].view(), 0)
+    assert h[:, :, bh.loc(3)].view() == approx(vals)
+    assert h[{2: bh.loc(3)}].view() == approx(vals)
+    assert h[:, :, bh.loc(5)].view() == approx(vals + 1)
+    assert h[:, :, bh.loc(7)].view() == approx(0)
 
 
 @pytest.mark.parametrize(
@@ -415,7 +412,7 @@ def test_axes_tuple():
     (before,) = h.axes.centers[:1]
     (after,) = h.axes[:1].centers
 
-    assert_array_equal(before, after)
+    assert before == approx(after)
 
 
 def test_axes_tuple_Nd():
@@ -428,8 +425,8 @@ def test_axes_tuple_Nd():
     b1, b2 = h.axes.centers[1:3]
     a1, a2 = h.axes[1:3].centers
 
-    assert_array_equal(b1.flatten(), a1.flatten())
-    assert_array_equal(b2.flatten(), a2.flatten())
+    assert b1.flatten() == approx(a1.flatten())
+    assert b2.flatten() == approx(a2.flatten())
 
     assert b1.ndim == 3
     assert a1.ndim == 2
@@ -556,6 +553,45 @@ def test_setting_histogram_mismatch():
         )
 
 
+def test_setting_histogram_slice_not_at_start():
+    """Regression test: __setitem__ with slices that are not at the start of the index.
+
+    Previously, h[2,:,:,2] = other_hist would use the wrong axis indices when
+    checking underflow/overflow traits of the value histogram, causing either
+    a ValueError (wrong axis compared) or IndexError (index out of range).
+    """
+    axis_wUnderflow0 = bh.axis.Regular(10, 0, 1, underflow=True, overflow=True)
+    axis_wUnderflow1 = bh.axis.Regular(5, 0, 5, underflow=True, overflow=True)
+    axis_wUnderflow2 = bh.axis.Regular(7, 0, 3, underflow=True, overflow=True)
+    axis_noUnderflow = bh.axis.Regular(8, -2, 2, underflow=False, overflow=True)
+
+    h_2D = bh.Histogram(axis_noUnderflow, axis_wUnderflow0)
+    h_2D.fill([-1.1, -0.2, 0.3, 1.4], [0.2, 0.5, 0.3, 0.8])
+
+    # Slices in the middle of the index
+    h_middle = bh.Histogram(
+        axis_wUnderflow1, axis_noUnderflow, axis_wUnderflow0, axis_wUnderflow2
+    )
+    h_middle[2, :, :, 2] = h_2D  # previously raised ValueError
+
+    # Slices at the end of the index
+    h_last = bh.Histogram(
+        axis_wUnderflow1, axis_wUnderflow2, axis_noUnderflow, axis_wUnderflow0
+    )
+    h_last[2, 2, :, :] = h_2D  # previously raised IndexError
+
+    # Slices at the start (sanity check - this always worked)
+    h_first = bh.Histogram(
+        axis_noUnderflow, axis_wUnderflow0, axis_wUnderflow1, axis_wUnderflow2
+    )
+    h_first[:, :, 2, 2] = h_2D
+
+    # Verify that the data was correctly set (use a non-flow slice comparison)
+    assert h_first.view()[:, :, 2, 2] == approx(h_2D.view())
+    assert h_middle.view()[2, :, :, 2] == approx(h_2D.view())
+    assert h_last.view()[2, 2, :, :] == approx(h_2D.view())
+
+
 def test_rebin_groups_no_inplace_modification():
     """
     Test that rebinning with a groups list does not mutate the input list in-place.
@@ -570,3 +606,142 @@ def test_rebin_groups_no_inplace_modification():
     # Second rebin should not raise
     h4 = h2[bh.rebin(groups=rebinner)]
     assert h3 == h4
+
+
+# Issue #1143 (B7)
+def test_rebin_group_mapping_factor():
+    # The factor form of the RebinProtocol must produce groups that sum to
+    # the number of bins when the factor divides evenly
+    ax = bh.axis.Regular(10, 0, 10)
+    groups = bh.rebin(2).group_mapping(ax)
+    assert list(groups) == [2] * 5
+    assert sum(groups) == len(ax)
+
+    # With a remainder, the leftover bins are not part of any group (they
+    # are merged into overflow, matching the C++ factor rebinning)
+    ax5 = bh.axis.Regular(5, 0, 5)
+    assert list(bh.rebin(2).group_mapping(ax5)) == [2, 2]
+
+    # The group form of group_mapping must match the C++ factor rebinning
+    h = bh.Histogram(bh.axis.Regular(5, 0, 5))
+    h.view(flow=True)[:] = [100, 1, 2, 3, 4, 5, 200]
+    hs = h[:: bh.rebin(2)]
+    assert hs.view(flow=True) == approx([100, 3, 7, 205])
+
+
+def test_rebin_factor_and_axis_raises():
+    with pytest.raises(ValueError, match="factor cannot be combined"):
+        bh.rebin(2, axis=bh.axis.Regular(2, 0, 4))
+    with pytest.raises(ValueError, match="factor cannot be combined"):
+        bh.rebin(factor=2, axis=bh.axis.Regular(2, 0, 4))
+
+
+def test_vectorized_get_basic():
+    """NumPy integer-array indices gather scattered cells through the buffer."""
+    h = bh.Histogram(
+        bh.axis.IntCategory(list(range(5))),
+        bh.axis.IntCategory(list(range(6))),
+        bh.axis.Regular(7, 0, 7),
+    )
+    h.view()[...] = np.arange(5 * 6 * 7).reshape(5, 6, 7)
+
+    i0 = np.array([0, 2, 4])
+    i1 = np.array([1, 3, 5])
+    i2 = np.array([2, 4, 6])
+
+    # Full gather (no slice) -> 1D array of values, like view() fancy indexing
+    assert h[i0, i1, i2] == approx(h.view()[i0, i1, i2])
+
+    # Arrays plus a trailing slice keep the axis
+    assert h[i0, i1, :] == approx(h.view()[i0, i1, :])
+
+    # Arrays plus an ellipsis expand the remaining axes
+    assert h[i0, i1, ...] == approx(h.view()[i0, i1, :])
+
+
+def test_vectorized_get_mixed_scalar_and_loc():
+    h = bh.Histogram(
+        bh.axis.StrCategory([str(i) for i in range(4)]),
+        bh.axis.StrCategory([str(i) for i in range(4)]),
+        bh.axis.Regular(5, 0, 5),
+    )
+    h.view()[...] = np.arange(4 * 4 * 5).reshape(4, 4, 5)
+
+    i1 = np.array([0, 2])
+    # Scalar locator + array + slice mix
+    assert h[bh.loc("1"), i1, :] == approx(h.view()[1, i1, :])
+    assert h[2, i1, :] == approx(h.view()[2, i1, :])
+
+
+def test_vectorized_get_flow_offset():
+    """Array indices are non-flow, matching scalar __getitem__ semantics."""
+    h = bh.Histogram(bh.axis.Regular(5, 0, 5))
+    h.view(flow=True)[...] = np.arange(7.0)
+
+    idx = np.array([0, 4])
+    assert h[idx] == approx(np.array([h[0], h[4]]))
+
+
+def test_vectorized_get_accumulator_storage():
+    h = bh.Histogram(bh.axis.Regular(5, 0, 5), storage=bh.storage.Weight())
+    h.fill([0, 0, 1, 2, 3], weight=[1, 2, 3, 4, 5])
+
+    idx = np.array([0, 1, 3])
+    got = h[idx]
+    assert isinstance(got, bh.view.WeightedSumView)
+    assert got.value == approx(h.view()[idx].value)
+    assert got.variance == approx(h.view()[idx].variance)
+
+
+def test_vectorized_get_multicell_storage():
+    h = bh.Histogram(
+        bh.axis.Regular(4, 0, 4),
+        bh.axis.Regular(4, 0, 4),
+        storage=bh.storage.MultiCell(3),
+    )
+    h.view()[...] = np.arange(np.prod(h.view().shape)).reshape(h.view().shape)
+
+    i0 = np.array([1, 2])
+    i1 = np.array([0, 3])
+    # The cell index stays the leading dimension of the result
+    assert h[i0, i1] == approx(h.view()[:, i0, i1])
+
+
+def test_vectorized_get_rejects_unsupported():
+    h = bh.Histogram(bh.axis.IntCategory([1, 2, 3]), bh.axis.Regular(5, 0, 5))
+    arr = np.array([0, 1])
+
+    with pytest.raises(IndexError, match="rebin, sum, or locator slices"):
+        h[arr, :: bh.rebin(2)]
+
+    with pytest.raises(IndexError, match="rebin, sum, or locator slices"):
+        h[arr, ::sum]
+
+    # A categorical pick list cannot be combined with array indexing
+    with pytest.raises(IndexError, match="integer arrays"):
+        h[[0, 1], arr]
+
+
+def test_negative_size_index():
+    # Issue #1143 (B8a): -size is a valid Python index for bin 0
+    h = bh.Histogram(bh.axis.Regular(10, 0, 1))
+    h[0] = 7
+
+    assert h[-10] == 7
+    assert h[-10] == h[0]
+
+    with pytest.raises(IndexError):
+        h[-11]
+    with pytest.raises(IndexError):
+        h[10]
+
+
+def test_string_index_raises():
+    # Issue #1143 (B14a): a plain string is not a valid index (use bh.loc)
+    h = bh.Histogram(bh.axis.StrCategory(["a", "b"]))
+    h.fill(["a", "a", "b"])
+
+    with pytest.raises(IndexError, match="locator protocol"):
+        h["a"]
+
+    assert h[bh.loc("a")] == 2

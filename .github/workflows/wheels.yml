@@ -40,7 +40,7 @@ jobs:
       - name: Check metadata
         run: pipx run twine check --strict dist/*.tar.gz
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           path: dist/*
           name: wheels-sdist
@@ -98,9 +98,9 @@ jobs:
           fetch-depth: 0
           submodules: true
 
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@v8.1.0
 
-      - uses: pypa/cibuildwheel@v3.3
+      - uses: pypa/cibuildwheel@v4.0
         env:
           CIBW_BUILD: ${{ matrix.build }}
           CIBW_ARCHS: ${{ matrix.arch }}
@@ -110,10 +110,33 @@ jobs:
         shell: bash
 
       - name: Upload wheels
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           path: wheelhouse/*.whl
           name: wheels-${{ strategy.job-index }}
+
+  build_pyodide_wheels:
+    name: Pyodide
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          submodules: true
+
+      - uses: pypa/cibuildwheel@v4.0
+        env:
+          CIBW_PLATFORM: pyodide
+
+      - name: Verify clean directory
+        run: git diff --exit-code
+        shell: bash
+
+      - name: Upload wheels
+        uses: actions/upload-artifact@v7
+        with:
+          path: wheelhouse/*.whl
+          name: wheels-pyodide
 
   build_ios_wheels:
     name: iOS ${{ matrix.runs-on }}
@@ -131,7 +154,7 @@ jobs:
 
       - run: brew uninstall cmake; brew install cmake
 
-      - uses: pypa/cibuildwheel@v3.3
+      - uses: pypa/cibuildwheel@v4.0
         env:
           CIBW_PLATFORM: ios
 
@@ -140,7 +163,7 @@ jobs:
         shell: bash
 
       - name: Upload wheels
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           path: wheelhouse/*.whl
           name: wheels-ios-${{ matrix.runs-on }}
@@ -167,14 +190,14 @@ jobs:
   #        shell: bash
   #
   #      - name: Upload wheels
-  #        uses: actions/upload-artifact@v6
+  #        uses: actions/upload-artifact@v7
   #        with:
   #          path: wheelhouse/*.whl
   #          name: wheels-android-${{ matrix.runs-on }}
 
   upload_all:
     name: Upload if release
-    needs: [build_wheels, build_ios_wheels, build_sdist]
+    needs: [build_wheels, build_pyodide_wheels, build_ios_wheels, build_sdist]
     runs-on: ubuntu-latest
     if: github.event_name == 'release' && github.event.action == 'published'
     environment:
@@ -186,7 +209,7 @@ jobs:
       contents: read
 
     steps:
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           pattern: wheels-*
           merge-multiple: true
@@ -196,7 +219,7 @@ jobs:
         run: ls -lh dist
 
       - name: Generate artifact attestation for sdist and wheels
-        uses: actions/attest-build-provenance@v3
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: "dist/boost_histogram-*"
 
@@ -211,7 +234,7 @@ jobs:
     needs: [build_wheels]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           pattern: wheels-*
           merge-multiple: true
@@ -221,7 +244,7 @@ jobs:
         run: ls -lh dist
 
       - name: Upload wheel to Anaconda Cloud as nightly
-        uses: scientific-python/upload-nightly-action@5748273c71e2d8d3a61f3a11a16421c8954f9ecf # 0.6.3
+        uses: scientific-python/upload-nightly-action@e76cfec8a4611fd02808a801b0ff5a7d7c1b2d99 # 0.6.4
         with:
           artifacts_path: dist
           anaconda_nightly_upload_token: ${{ secrets.ANACONDA_ORG_UPLOAD_TOKEN }}

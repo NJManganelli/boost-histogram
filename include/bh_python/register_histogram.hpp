@@ -24,6 +24,7 @@
 #include <boost/mp11.hpp>
 
 #include <future>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -49,7 +50,7 @@ auto register_histogram(py::module& m, const char* name, const char* desc) {
         .def("__copy__", [](const histogram_t& self) { return histogram_t(self); })
         .def("__deepcopy__",
              [](const histogram_t& self, const py::object& memo) {
-                 auto* a               = new histogram_t(self);
+                 auto a                = std::make_unique<histogram_t>(self);
                  py::module const copy = py::module::import("copy");
                  for(unsigned i = 0; i < a->rank(); i++) {
                      bh::unsafe_access::axis(*a, i).metadata()
@@ -63,7 +64,7 @@ auto register_histogram(py::module& m, const char* name, const char* desc) {
         .def("__eq__",
              [](const histogram_t& self, const py::object& other) {
                  try {
-                     return self == py::cast<histogram_t>(other);
+                     return self == py::cast<const histogram_t&>(other);
                  } catch(const py::cast_error&) {
                      return false;
                  }
@@ -71,7 +72,7 @@ auto register_histogram(py::module& m, const char* name, const char* desc) {
         .def("__ne__",
              [](const histogram_t& self, const py::object& other) {
                  try {
-                     return self != py::cast<histogram_t>(other);
+                     return self != py::cast<const histogram_t&>(other);
                  } catch(const py::cast_error&) {
                      return true;
                  }
@@ -248,7 +249,7 @@ auto inline register_histogram<bh::multi_cell<double>>(py::module& m,
         .def("__copy__", [](const histogram_t& self) { return histogram_t(self); })
         .def("__deepcopy__",
              [](const histogram_t& self, const py::object& memo) {
-                 auto* a               = new histogram_t(self);
+                 auto a                = std::make_unique<histogram_t>(self);
                  const py::module copy = py::module::import("copy");
                  for(unsigned i = 0; i < a->rank(); i++) {
                      bh::unsafe_access::axis(*a, i).metadata()
@@ -262,7 +263,7 @@ auto inline register_histogram<bh::multi_cell<double>>(py::module& m,
         .def("__eq__",
              [](const histogram_t& self, const py::object& other) {
                  try {
-                     return self == py::cast<histogram_t>(other);
+                     return self == py::cast<const histogram_t&>(other);
                  } catch(const py::cast_error&) {
                      return false;
                  }
@@ -270,7 +271,7 @@ auto inline register_histogram<bh::multi_cell<double>>(py::module& m,
         .def("__ne__",
              [](const histogram_t& self, const py::object& other) {
                  try {
-                     return self != py::cast<histogram_t>(other);
+                     return self != py::cast<const histogram_t&>(other);
                  } catch(const py::cast_error&) {
                      return true;
                  }
@@ -372,8 +373,16 @@ auto inline register_histogram<bh::multi_cell<double>>(py::module& m,
             "sum",
             [](const histogram_t& self, bool flow) -> value_type {
                 const py::gil_scoped_release release;
-                return bh::algorithm::sum(
+                value_type result = bh::algorithm::sum(
                     self, flow ? bh::coverage::all : bh::coverage::inner);
+                // A histogram with zero bins has no cells to accumulate, so the
+                // default-constructed accumulator stays empty. Return a
+                // zero-filled vector of length nelem so the result shape is
+                // consistent with the non-empty case.
+                if(result.empty()) {
+                    result.assign(bh::unsafe_access::storage(self).nelem(), 0.0);
+                }
+                return result;
             },
             "flow"_a = false)
 
